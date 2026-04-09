@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FISCO • Admin Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .card:hover { transform: translateY(-3px); }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen">
+
+  <!-- Login -->
+  <div id="loginScreen" class="fixed inset-0 bg-black/95 flex items-center justify-center z-50">
+    <div class="bg-zinc-900 rounded-3xl p-10 w-full max-w-md">
+      <h1 class="text-5xl font-bold text-center text-sky-400 mb-2">FISCO</h1>
+      <p class="text-center text-zinc-400 mb-8">Admin Panel</p>
+      <input id="adminPass" type="password" placeholder="Введите пароль" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-5 text-center text-xl">
+      <button onclick="login()" class="mt-6 w-full bg-sky-500 hover:bg-sky-600 py-5 rounded-2xl font-bold text-xl">Войти</button>
+    </div>
+  </div>
+
+  <!-- Main Panel -->
+  <div id="mainPanel" class="hidden flex h-screen">
+
+    <!-- Sidebar -->
+    <div class="w-96 bg-zinc-900 border-r border-zinc-800 flex flex-col">
+      <div class="p-6 border-b">
+        <h1 class="text-3xl font-bold text-sky-400">FISCO ADMIN</h1>
+      </div>
+
+      <div class="p-4">
+        <button onclick="addNewAccount()" 
+                class="w-full bg-emerald-600 hover:bg-emerald-500 py-4 rounded-2xl font-semibold flex items-center justify-center gap-2">
+          <i class="fas fa-plus"></i> Новый аккаунт
+        </button>
+      </div>
+
+      <div class="px-4 pb-4">
+        <input id="searchInput" type="text" placeholder="Поиск по номеру счёта или имени..." 
+               class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-3" onkeyup="filterAccounts()">
+      </div>
+
+      <div id="accountsList" class="flex-1 overflow-auto p-3 space-y-2"></div>
+    </div>
+
+    <!-- Details Panel -->
+    <div class="flex-1 flex flex-col">
+      <div class="p-6 border-b flex justify-between bg-zinc-900">
+        <h2 id="accountTitle" class="text-2xl font-semibold">Выберите аккаунт</h2>
+        <button onclick="logout()" class="px-6 py-3 bg-red-500 hover:bg-red-600 rounded-2xl">Выйти</button>
+      </div>
+
+      <div id="detailsPanel" class="flex-1 p-8 overflow-auto"></div>
+
+      <!-- Кнопка открытия клиентской версии -->
+      <div class="p-6 border-t border-zinc-800 bg-zinc-900">
+        <button onclick="openClientVersion()" 
+                class="w-full bg-sky-500 hover:bg-sky-600 py-5 rounded-3xl font-bold text-xl flex items-center justify-center gap-3 mb-3">
+          <i class="fas fa-external-link-alt"></i>
+          Открыть клиентскую версию
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transaction Modal -->
+  <div id="transactionModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+    <div class="bg-zinc-900 rounded-3xl w-full max-w-md p-8">
+      <h3 class="text-2xl font-semibold mb-6">Добавить транзакцию</h3>
+      
+      <input id="transDate" type="text" placeholder="Дата (ДД.ММ.ГГГГ)" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+      
+      <select id="transType" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+        <option value="+">Пополнение (+)</option>
+        <option value="-">Списание (-)</option>
+      </select>
+      
+      <input id="transAmount" type="number" placeholder="Сумма (€)" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+      
+      <input id="transDesc" type="text" placeholder="Описание" class="w-full mb-6 bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+
+      <div class="flex gap-4">
+        <button onclick="hideTransactionModal()" class="flex-1 py-4 bg-zinc-700 rounded-2xl">Отмена</button>
+        <button onclick="saveTransaction()" class="flex-1 py-4 bg-emerald-500 text-black rounded-2xl font-bold">Добавить</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let accounts = [];
+    let currentIndex = null;
+    const ADMIN_PASSWORD = "admin123";   // ← Можно поменять
+
+    function login() {
+      if (document.getElementById('adminPass').value === ADMIN_PASSWORD) {
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('mainPanel').classList.remove('hidden');
+        loadAccounts();
+      } else {
+        alert("Неверный пароль!");
+      }
+    }
+
+    function loadAccounts() {
+      const saved = localStorage.getItem('fiscoAdminDB');
+      accounts = saved ? JSON.parse(saved) : [];
+      if (accounts.length === 0) {
+        accounts = [{ id: Date.now(), account: "WU-9473826154", owner: "Helmut Rhöse", balance: 188812, dateOpened: "12.03.2025", risk: "Medium Risk", transactions: [] }];
+        saveAccounts();
+      }
+      renderAccountsList();
+    }
+
+    function saveAccounts() {
+      localStorage.setItem('fiscoAdminDB', JSON.stringify(accounts));
+    }
+
+    function renderAccountsList(filtered = null) {
+      const container = document.getElementById('accountsList');
+      const list = filtered || accounts;
+      container.innerHTML = list.map((acc, i) => `
+        <div onclick="showDetails(${i})" class="card bg-zinc-800 hover:bg-zinc-700 p-5 rounded-2xl cursor-pointer">
+          <div class="font-mono text-sky-400">${acc.account}</div>
+          <div class="font-medium">${acc.owner}</div>
+          <div class="text-emerald-400 text-2xl font-bold">${acc.balance.toLocaleString('de-DE')} €</div>
+        </div>
+      `).join('');
+    }
+
+    function showDetails(i) {
+      currentIndex = i;
+      const acc = accounts[i];
+      document.getElementById('accountTitle').textContent = acc.owner;
+
+      let transHTML = acc.transactions.map(t => `
+        <div class="flex justify-between bg-zinc-800 p-4 rounded-2xl mb-3">
+          <div>
+            <div class="text-xs text-zinc-400">${t.date}</div>
+            <div>${t.desc || 'Транзакция'}</div>
+          </div>
+          <div class="font-bold text-xl ${t.amount > 0 ? 'text-emerald-400' : 'text-red-400'}">
+            ${t.amount > 0 ? '+' : ''}${t.amount} €
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('detailsPanel').innerHTML = `
+        <div class="max-w-3xl mx-auto space-y-8">
+          <div class="grid grid-cols-2 gap-6">
+            <div><label class="text-xs text-zinc-400">Номер счёта</label><input id="editAccount" value="${acc.account}" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4"></div>
+            <div><label class="text-xs text-zinc-400">Имя владельца</label><input id="editOwner" value="${acc.owner}" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4"></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-6">
+            <div><label class="text-xs text-zinc-400">Баланс (€)</label><input id="editBalance" type="number" value="${acc.balance}" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-5 text-3xl font-bold text-emerald-400"></div>
+            <div><label class="text-xs text-zinc-400">Дата открытия</label><input id="editDate" value="${acc.dateOpened}" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4"></div>
+            <div><label class="text-xs text-zinc-400">Риск</label>
+              <select id="editRisk" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+                <option value="Safe" ${acc.risk === "Safe" ? "selected" : ""}>Safe</option>
+                <option value="Medium Risk" ${acc.risk === "Medium Risk" ? "selected" : ""}>Medium Risk</option>
+                <option value="Dangerous" ${acc.risk === "Dangerous" ? "selected" : ""}>Dangerous</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between mb-4">
+              <h3 class="text-xl font-semibold">Транзакции</h3>
+              <button onclick="showTransactionModal()" class="bg-emerald-600 hover:bg-emerald-500 px-6 py-3 rounded-2xl text-sm font-medium">+ Добавить транзакцию</button>
+            </div>
+            <div class="space-y-3">${transHTML || '<p class="text-zinc-500 italic">Транзакций пока нет</p>'}</div>
+          </div>
+
+          <button onclick="saveChanges()" class="w-full bg-sky-500 hover:bg-sky-600 py-6 rounded-3xl font-bold text-xl">Сохранить изменения</button>
+
+          <!-- Кнопка удаления аккаунта -->
+          <button onclick="deleteAccount()" 
+                  class="mt-4 w-full bg-red-500 hover:bg-red-600 py-5 rounded-3xl font-bold text-xl text-white">
+            Удалить этот аккаунт
+          </button>
+        </div>
+      `;
+    }
+
+    function showTransactionModal() {
+      document.getElementById('transactionModal').classList.remove('hidden');
+    }
+
+    function hideTransactionModal() {
+      document.getElementById('transactionModal').classList.add('hidden');
+    }
+
+    function saveTransaction() {
+      if (currentIndex === null) return;
+
+      const date = document.getElementById('transDate').value || new Date().toLocaleDateString('ru-RU');
+      const type = document.getElementById('transType').value;
+      let amount = parseFloat(document.getElementById('transAmount').value);
+      const desc = document.getElementById('transDesc').value || (type === "+" ? "Пополнение" : "Списание");
+
+      if (!amount) return alert("Введите сумму!");
+
+      if (type === "-") amount = -amount;
+
+      accounts[currentIndex].transactions.unshift({ date, desc, amount });
+      accounts[currentIndex].balance += amount;
+
+      saveAccounts();
+      hideTransactionModal();
+      showDetails(currentIndex);
+    }
+
+    function saveChanges() {
+      const acc = accounts[currentIndex];
+      acc.account = document.getElementById('editAccount').value;
+      acc.owner = document.getElementById('editOwner').value;
+      acc.balance = parseFloat(document.getElementById('editBalance').value) || acc.balance;
+      acc.dateOpened = document.getElementById('editDate').value;
+      acc.risk = document.getElementById('editRisk').value;
+
+      saveAccounts();
+      renderAccountsList();
+      alert("Изменения сохранены!");
+    }
+
+    function deleteAccount() {
+      if (currentIndex === null) return;
+      if (!confirm("Вы уверены, что хотите удалить этот аккаунт? Это действие нельзя отменить!")) return;
+
+      accounts.splice(currentIndex, 1);
+      saveAccounts();
+      renderAccountsList();
+      document.getElementById('detailsPanel').innerHTML = `
+        <p class="text-center text-zinc-400 mt-20 text-xl">Аккаунт удалён</p>
+      `;
+      currentIndex = null;
+    }
+
+    function addNewAccount() {
+      const owner = prompt("Введите имя владельца:");
+      if (!owner) return;
+
+      const newAcc = {
+        id: Date.now(),
+        account: "WU-" + Math.floor(1000000000 + Math.random()*9000000000),
+        owner: owner,
+        balance: 50000,
+        dateOpened: new Date().toLocaleDateString('ru-RU'),
+        risk: "Medium Risk",
+        transactions: []
+      };
+
+      accounts.unshift(newAcc);
+      saveAccounts();
+      renderAccountsList();
+      showDetails(0);
+    }
+
+    function openClientVersion() {
+      if (currentIndex === null) return alert("Сначала выберите аккаунт");
+      const accountNum = accounts[currentIndex].account;
+      window.open(`fisco-client.html?account=${accountNum}`, '_blank');
+    }
+
+    function logout() {
+      if (confirm("Выйти из админки?")) location.reload();
+    }
+
+    function filterAccounts() {
+      const term = document.getElementById('searchInput').value.toLowerCase().trim();
+      if (!term) {
+        renderAccountsList();
+        return;
+      }
+      const filtered = accounts.filter(a => 
+        a.account.toLowerCase().includes(term) || 
+        a.owner.toLowerCase().includes(term)
+      );
+      renderAccountsList(filtered);
+    }
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FISCO Secure</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .hero-bg { background: linear-gradient(135deg, #0a1425, #1a2538); }
+    
+    .lang-btn {
+      color: #a1a1aa;
+      transition: all 0.2s ease;
+    }
+    .lang-btn:hover { color: #e4e4e7; background-color: #27272a; }
+    .lang-btn.active {
+      background-color: #67e8f9;
+      color: #0f172a;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="hero-bg min-h-screen text-white">
+
+  <div class="max-w-md mx-auto">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-6 py-5 bg-zinc-900">
+      <div class="flex items-center gap-3">
+        <span id="logoText" class="text-3xl font-bold text-sky-400">FISCO</span>
+        <span id="secureText" class="bg-emerald-500 text-black text-xs font-bold px-3 py-1 rounded-full">SECURE</span>
+      </div>
+      <button onclick="goToSearch()" class="text-3xl hover:text-sky-400">🏠</button>
+    </div>
+
+    <!-- Language Selector -->
+    <div class="bg-zinc-950 py-4 px-6">
+      <div class="flex justify-center gap-1 bg-zinc-900 rounded-3xl p-1.5 flex-wrap">
+        <button onclick="changeLanguage('en')" class="lang-btn active px-6 py-2.5 rounded-3xl text-sm">EN</button>
+        <button onclick="changeLanguage('de')" class="lang-btn px-6 py-2.5 rounded-3xl text-sm">DE</button>
+        <button onclick="changeLanguage('ru')" class="lang-btn px-6 py-2.5 rounded-3xl text-sm">RU</button>
+        <button onclick="changeLanguage('fr')" class="lang-btn px-6 py-2.5 rounded-3xl text-sm">FR</button>
+        <button onclick="changeLanguage('it')" class="lang-btn px-6 py-2.5 rounded-3xl text-sm">IT</button>
+      </div>
+    </div>
+
+    <!-- Search Screen -->
+    <div id="searchScreen" class="p-8">
+      <div class="text-center mt-12 mb-16">
+        <h1 id="titleText" class="text-4xl font-bold">Restricted Offshore Account Registry</h1>
+        <p id="subtitleText" class="text-zinc-400 mt-6">Confidential platform for tracking and verification of offshore financial assets.</p>
+      </div>
+
+      <div class="bg-zinc-900 rounded-3xl p-8">
+        <h2 id="verifyTitle" class="text-xl font-semibold mb-6">Account Verification</h2>
+        <input id="accountInput" type="text" placeholder="Enter Account Number" 
+               class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-5 text-lg text-center">
+        <button onclick="verifyAccount()" 
+                class="mt-6 w-full bg-sky-500 hover:bg-sky-600 py-5 rounded-2xl font-bold text-xl">
+          Verify Account
+        </button>
+      </div>
+    </div>
+
+    <!-- Details Screen -->
+    <div id="detailsScreen" class="hidden p-8">
+      <div class="text-center mb-8">
+        <div id="accountNum" class="font-mono text-sky-400 text-xl"></div>
+        <div id="owner" class="text-3xl font-semibold mt-3"></div>
+      </div>
+
+      <div class="bg-gradient-to-br from-zinc-800 to-zinc-900 rounded-3xl p-10 text-center mb-10">
+        <div id="balanceLabel" class="text-zinc-400">Current balance</div>
+        <div id="balance" class="text-6xl font-bold text-emerald-400 mt-4"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-6 mb-10">
+        <div class="bg-zinc-800 rounded-3xl p-6">
+          <div id="dateLabel" class="text-xs text-zinc-400">Date opened</div>
+          <div id="dateOpened" class="mt-2 text-xl"></div>
+        </div>
+        <div class="bg-zinc-800 rounded-3xl p-6">
+          <div id="riskLabel" class="text-xs text-zinc-400">Risk level</div>
+          <div id="risk" class="mt-2 text-xl text-amber-400"></div>
+        </div>
+      </div>
+
+      <!-- Transactions -->
+      <div>
+        <h3 id="transactionsTitle" class="text-lg font-semibold mb-4">Transactions</h3>
+        <div id="transactionsList" class="space-y-3"></div>
+      </div>
+
+      <button onclick="goToSearch()" 
+              class="mt-12 w-full bg-zinc-700 hover:bg-zinc-600 py-5 rounded-2xl font-medium" id="backButton">
+        ← Back to Search
+      </button>
+    </div>
+
+  </div>
+
+  <script>
+    const translations = {
+      en: {
+        title: "Restricted Offshore Account Registry",
+        subtitle: "Confidential platform for tracking and verification of offshore financial assets.",
+        verifyTitle: "Account Verification",
+        balanceLabel: "Current balance",
+        dateLabel: "Date opened",
+        riskLabel: "Risk level",
+        transactionsTitle: "Transactions",
+        deposit: "Deposit",
+        withdrawal: "Withdrawal",
+        back: "← Back to Search"
+      },
+      de: {
+        title: "Eingeschränktes Offshore-Konto Register",
+        subtitle: "Vertrauliche Plattform zur Verfolgung und Überprüfung von Offshore-Finanzvermögen.",
+        verifyTitle: "Kontoverifizierung",
+        balanceLabel: "Aktueller Saldo",
+        dateLabel: "Eröffnet am",
+        riskLabel: "Risikostufe",
+        transactionsTitle: "Transaktionen",
+        deposit: "Einzahlung",
+        withdrawal: "Auszahlung",
+        back: "← Zurück zur Suche"
+      },
+      ru: {
+        title: "Закрытый Реестр Оффшорных Счетов",
+        subtitle: "Конфиденциальная платформа для отслеживания и верификации оффшорных финансовых активов.",
+        verifyTitle: "Верификация аккаунта",
+        balanceLabel: "Текущий баланс",
+        dateLabel: "Дата открытия",
+        riskLabel: "Уровень риска",
+        transactionsTitle: "Транзакции",
+        deposit: "Пополнение",
+        withdrawal: "Списание",
+        back: "← Вернуться к поиску"
+      },
+      fr: {
+        title: "Registre Restreint des Comptes Offshore",
+        subtitle: "Plateforme confidentielle pour le suivi et la vérification des actifs financiers offshore.",
+        verifyTitle: "Vérification du compte",
+        balanceLabel: "Solde actuel",
+        dateLabel: "Date d'ouverture",
+        riskLabel: "Niveau de risque",
+        transactionsTitle: "Transactions",
+        deposit: "Dépôt",
+        withdrawal: "Retrait",
+        back: "← Retour à la recherche"
+      },
+      it: {
+        title: "Registro Riservato Conti Offshore",
+        subtitle: "Piattaforma riservata per il monitoraggio e la verifica di beni finanziari offshore.",
+        verifyTitle: "Verifica account",
+        balanceLabel: "Saldo attuale",
+        dateLabel: "Data di apertura",
+        riskLabel: "Livello di rischio",
+        transactionsTitle: "Transazioni",
+        deposit: "Deposito",
+        withdrawal: "Prelievo",
+        back: "← Torna alla ricerca"
+      }
+    };
+
+    let currentLang = 'en';   // ← Английский по умолчанию
+
+    function changeLanguage(lang) {
+      currentLang = lang;
+      document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.toLowerCase() === lang);
+      });
+
+      const t = translations[lang] || translations.en;
+
+      document.getElementById('titleText').textContent = t.title;
+      document.getElementById('subtitleText').textContent = t.subtitle;
+      document.getElementById('verifyTitle').textContent = t.verifyTitle;
+      document.getElementById('balanceLabel').textContent = t.balanceLabel;
+      document.getElementById('dateLabel').textContent = t.dateLabel;
+      document.getElementById('riskLabel').textContent = t.riskLabel;
+      document.getElementById('transactionsTitle').textContent = t.transactionsTitle;
+      document.getElementById('backButton').textContent = t.back;
+
+      // Обновляем транзакции при смене языка
+      loadAccount();
+    }
+
+    function goToSearch() {
+      document.getElementById('searchScreen').classList.remove('hidden');
+      document.getElementById('detailsScreen').classList.add('hidden');
+      document.getElementById('accountInput').value = '';
+    }
+
+    function verifyAccount() {
+      const input = document.getElementById('accountInput').value.trim();
+      if (!input) return alert("Please enter account number!");
+
+      const allAccounts = JSON.parse(localStorage.getItem('fiscoAdminDB') || '[]');
+      const account = allAccounts.find(a => a.account === input);
+
+      if (account) {
+        document.getElementById('accountNum').textContent = account.account;
+        document.getElementById('owner').textContent = account.owner;
+        document.getElementById('balance').textContent = Number(account.balance).toLocaleString('de-DE') + " €";
+        document.getElementById('dateOpened').textContent = account.dateOpened || "—";
+        document.getElementById('risk').textContent = account.risk || "Medium Risk";
+
+        renderTransactions(account.transactions || []);
+
+        document.getElementById('searchScreen').classList.add('hidden');
+        document.getElementById('detailsScreen').classList.remove('hidden');
+      } else {
+        alert("Account " + input + " not found.");
+      }
+    }
+
+    function renderTransactions(transactions) {
+      const container = document.getElementById('transactionsList');
+      container.innerHTML = '';
+
+      const t = translations[currentLang] || translations.en;
+
+      if (transactions.length === 0) {
+        container.innerHTML = `<p class="text-zinc-500 italic text-center py-4">No transactions yet</p>`;
+        return;
+      }
+
+      transactions.forEach(tr => {
+        const isDeposit = tr.amount > 0;
+        const div = document.createElement('div');
+        div.className = `flex justify-between bg-zinc-800 p-4 rounded-2xl`;
+        div.innerHTML = `
+          <div>
+            <div class="text-xs text-zinc-400">${tr.date}</div>
+            <div>${isDeposit ? t.deposit : t.withdrawal}</div>
+          </div>
+          <div class="font-bold text-xl ${isDeposit ? 'text-emerald-400' : 'text-red-400'}">
+            ${isDeposit ? '+' : ''}${tr.amount} €
+          </div>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function loadAccount() {
+      const params = new URLSearchParams(window.location.search);
+      const accountNum = params.get('account');
+      if (!accountNum) return;
+
+      const allAccounts = JSON.parse(localStorage.getItem('fiscoAdminDB') || '[]');
+      const account = allAccounts.find(a => a.account === accountNum);
+      if (account) renderTransactions(account.transactions || []);
+    }
+
+    window.onload = () => {
+      changeLanguage('en');   // Английский по умолчанию
+    };
+  </script>
+</body>
+</html>
